@@ -5,6 +5,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import auth from "./routes/auth.js";
 import tasks from "./routes/tasks.js";
+import connectDB from "./config/db.js";
 import { notFound, errorHandler } from "./middleware/errors.js";
 const app = express();
 app.use(helmet());
@@ -39,6 +40,9 @@ app.use(
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+app.use("/api",(_req,_res,next)=>{
+  connectDB().then(()=>next()).catch(next);
+});
 const authLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 30,
@@ -52,7 +56,7 @@ const apiLimit = rateLimit({
   legacyHeaders: false,
 });
 app.get("/api/health", (_req, res) =>
-  res.json({ success: true, message: "TaskFlow API is running!" }),
+  res.json({ success: true, database: "connected", message: "TaskFlow API is running!" }),
 );
 app.use("/api/auth", authLimit, auth);
 app.use("/api/tasks", apiLimit, tasks);
