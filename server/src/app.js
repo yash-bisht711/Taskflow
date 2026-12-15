@@ -3,32 +3,33 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
-import path from "path";
 import auth from "./routes/auth.js";
 import tasks from "./routes/tasks.js";
 import { notFound, errorHandler } from "./middleware/errors.js";
 const app = express();
 app.use(helmet());
-// app.use(
-//   cors({
-//     origin: process.env.CLIENT_URL || "http://localhost:5173",
-//     credentials: true,
-//   }),
-// );
 
-const allowedOrigins = [
+const defaultOrigins = [
   "https://taskflow-delta-hazel.vercel.app",
   "http://localhost:5173",
 ];
+const configuredOrigins = [process.env.CLIENT_URL, process.env.CORS_ORIGINS]
+  .flatMap((value) => (value || "").split(","))
+  .map((origin) => origin.trim())
+  .filter(Boolean)
+  .map((origin) => new URL(origin).origin);
+const allowedOrigins = new Set([...defaultOrigins, ...configuredOrigins]);
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin || allowedOrigins.has(origin)) {
         return callback(null, true);
       }
 
-      return callback(new Error("Not allowed by CORS"));
+      const error = new Error("Origin is not allowed by CORS.");
+      error.statusCode = 403;
+      return callback(error);
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],

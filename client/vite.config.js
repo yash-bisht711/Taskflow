@@ -5,7 +5,11 @@ export default defineConfig({
   plugins:[react({jsxRuntime:"automatic"})],
   server:{
     port:5173,
-    strictPort:true
+    strictPort:true,
+    proxy:{
+      "/api":"http://localhost:5000",
+      "/uploads":"http://localhost:5000"
+    }
   },
   base: '/',
 });
