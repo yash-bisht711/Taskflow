@@ -1,7 +1,42 @@
-import React,{useState} from "react";import {Link,useNavigate} from "react-router-dom";
+import React,{useState} from "react";
+import {Link,useNavigate} from "react-router-dom";
+
 export default function Auth({mode,onAuth}){
- const signup=mode==="signup",nav=useNavigate();const [form,setForm]=useState({name:"",email:"",password:""});const [error,setError]=useState("");const [busy,setBusy]=useState(false);
- const change=e=>setForm(old=>({...old,[e.target.name]:e.target.value}));
- async function submit(e){e.preventDefault();setError("");setBusy(true);try{await onAuth(mode,form);nav("/");}catch(err){setError(err.response?.data?.message||"Request failed");}finally{setBusy(false);}}
- return <main className="auth"><section className="authleft"><a className="brand" href="/">◈ taskflow</a><div><span className="kicker">MAKE SPACE FOR WHAT MATTERS</span><h1>Small steps.<br/><em>Big momentum.</em></h1><p>Bring clarity to your day. Plan your work, focus on what matters, and keep moving forward.</p></div><small>YOUR DAY, IN GOOD HANDS.</small></section><section className="authright"><div className="authbox"><span className="kicker">WELCOME {signup?"ABOARD":"BACK"}</span><h2>{signup?"Create your account":"Welcome back"}</h2><p className="muted">{signup?"Start turning plans into progress.":"Sign in to pick up where you left off."}</p><form onSubmit={submit}>{signup&&<label>Full name<input name="name" value={form.name} onChange={change} required placeholder="Your name"/></label>}<label>Email address<input type="email" name="email" value={form.email} onChange={change} required placeholder="you@example.com"/></label><label>Password<input type="password" name="password" value={form.password} onChange={change} minLength="8" required placeholder="At least 8 characters"/></label>{error&&<p className="error">{error}</p>}<button className="primary wide" disabled={busy}>{busy?"Please wait...":signup?"Create account":"Sign in"} →</button></form><p className="switch">{signup?"Already have an account?":"New to TaskFlow?"} <Link to={signup?"/login":"/signup"}>{signup?"Sign in":"Create an account"}</Link></p><small className="safe">Protected with secure authentication</small></div></section></main>;
+ const signup=mode==="signup";
+ const navigate=useNavigate();
+ const [form,setForm]=useState({name:"",email:"",password:""});
+ const [error,setError]=useState("");
+ const [busy,setBusy]=useState(false);
+
+ function change(event){
+  setForm(current=>({...current,[event.target.name]:event.target.value}));
+ }
+
+ async function submit(event){
+  event.preventDefault();
+  setError("");
+  setBusy(true);
+  try{
+   await onAuth(mode,form);
+   navigate("/");
+  }catch(err){
+   setError(err.response?.data?.message||"Could not sign in.");
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ return <main className="auth-page">
+  <form className="auth-card" onSubmit={submit}>
+   <Link className="brand" to="/">TaskFlow</Link>
+   <h1>{signup?"Create your account":"Sign in"}</h1>
+   <p>{signup?"Create an account to save your to-dos.":"Sign in to see your to-dos."}</p>
+   {signup&&<label>Name<input name="name" autoComplete="name" required value={form.name} onChange={change}/></label>}
+   <label>Email<input type="email" name="email" autoComplete="email" required value={form.email} onChange={change}/></label>
+   <label>Password<input type="password" name="password" autoComplete={signup?"new-password":"current-password"} minLength="8" required value={form.password} onChange={change}/></label>
+   {error&&<p className="error" role="alert">{error}</p>}
+   <button className="primary full-width" disabled={busy}>{busy?"Please wait...":signup?"Create account":"Sign in"}</button>
+   <p className="auth-switch">{signup?"Already have an account?":"New here?"} <Link to={signup?"/login":"/signup"}>{signup?"Sign in":"Create an account"}</Link></p>
+  </form>
+ </main>;
 }

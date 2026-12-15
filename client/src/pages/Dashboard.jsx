@@ -1,30 +1,138 @@
-import React,{useEffect,useMemo,useRef,useState} from "react";import {Plus,Search,CheckCircle2,Clock3,ListTodo,Activity,LogOut} from "lucide-react";
-import TaskCard from "../components/TaskCard";import TaskForm from "../components/TaskForm";import useDebounce from "../hooks/useDebounce";
+import React,{useCallback,useEffect,useMemo,useRef,useState} from "react";
+import {LogOut,Plus} from "lucide-react";
+import TaskCard from "../components/TaskCard";
+import useDebounce from "../hooks/useDebounce";
+import {clearCache,getCached,setCached} from "../services/cache";
+
+const pageSize=10;
+
 export default function Dashboard({user,api,onLogout}){
- const [tasks,setTasks]=useState([]),[stats,setStats]=useState({total:0,completed:0,pending:0,inProgress:0}),[page,setPage]=useState(1),[more,setMore]=useState(false);
- const [search,setSearch]=useState(""),[status,setStatus]=useState("All"),[priority,setPriority]=useState("All"),[open,setOpen]=useState(false),[editing,setEditing]=useState(null),[error,setError]=useState("");
- const query=useDebounce(search,350);
+ const [tasks,setTasks]=useState([]);
+ const [stats,setStats]=useState({total:0,completed:0,pending:0});
+ const [search,setSearch]=useState("");
+ const [filter,setFilter]=useState("All");
+ const [newTitle,setNewTitle]=useState("");
+ const [page,setPage]=useState(1);
+ const [hasMore,setHasMore]=useState(false);
+ const [loading,setLoading]=useState(true);
+ const [loadingMore,setLoadingMore]=useState(false);
+ const [error,setError]=useState("");
+ const query=useDebounce(search,300);
  const requestId=useRef(0);
- async function load(p=1,append=false){
+ const loadMoreRef=useRef(null);
+ const status=filter==="Active"?"Pending":filter;
+
+ const load=useCallback(async(nextPage=1,append=false)=>{
   const id=++requestId.current;
+  const listKey=JSON.stringify(["tasks",user.id,query,status,nextPage]);
+  const statsKey=JSON.stringify(["task-stats",user.id]);
+  const cachedList=getCached(listKey);
+  const cachedStats=getCached(statsKey);
   setError("");
-  const [a,b]=await Promise.all([api.get("/tasks",{params:{page:p,limit:8,search:query,status,priority}}),api.get("/tasks/stats")]);
-  if(id!==requestId.current)return;
-  setTasks(old=>append?[...old,...a.data.tasks]:a.data.tasks);setMore(a.data.pagination.hasMore);setPage(p);setStats(b.data.stats);
+  if(nextPage===1)setLoading(true);
+  else setLoadingMore(true);
+  try{
+   const [listData,statsData]=await Promise.all([
+    cachedList?Promise.resolve(cachedList):api.get("/tasks",{params:{page:nextPage,limit:pageSize,search:query,status}}).then(response=>response.data),
+    cachedStats?Promise.resolve(cachedStats):api.get("/tasks/stats").then(response=>response.data.stats)
+   ]);
+   if(id!==requestId.current)return;
+   if(!cachedList)setCached(listKey,listData);
+   if(!cachedStats)setCached(statsKey,statsData);
+   setTasks(current=>append?[...current,...listData.tasks]:listData.tasks);
+   setStats(statsData);
+   setPage(nextPage);
+   setHasMore(listData.pagination.hasMore);
+  }catch(err){
+   if(id===requestId.current)setError(err.response?.data?.message||"Could not load tasks.");
+  }finally{
+   if(id===requestId.current){setLoading(false);setLoadingMore(false);}
+  }
+ },[api,query,status,user.id]);
+
+ useEffect(()=>{
+  load();
+  return()=>{requestId.current+=1;};
+ },[load]);
+
+ useEffect(()=>{
+  const target=loadMoreRef.current;
+  if(!target||!hasMore||loading||loadingMore||error)return;
+  const observer=new IntersectionObserver(entries=>{
+   if(entries[0].isIntersecting)load(page+1,true);
+  },{rootMargin:"120px"});
+  observer.observe(target);
+  return()=>observer.disconnect();
+ },[error,hasMore,loading,loadingMore,load,page]);
+
+ const summary=useMemo(()=>`${stats.completed} of ${stats.total} tasks completed`,[stats]);
+
+ async function addTask(event){
+  event.preventDefault();
+  const title=newTitle.trim();
+  if(!title)return;
+  try{
+   await api.post("/tasks",{title});
+   setNewTitle("");
+   clearCache();
+   await load();
+  }catch(err){setError(err.response?.data?.message||"Could not add the task.");}
  }
- useEffect(()=>{load().catch(e=>setError(e.response?.data?.message||"Could not load tasks"));},[query,status,priority]);
- const percent=useMemo(()=>stats.total?Math.round(stats.completed/stats.total*100):0,[stats]);
- async function save(data){if(editing)await api.patch(`/tasks/${editing._id}`,data);else await api.post("/tasks",data);setOpen(false);setEditing(null);await load();}
- async function toggle(t){try{await api.patch(`/tasks/${t._id}`,{status:t.status==="Completed"?"Pending":"Completed"});await load();}catch(e){setError(e.response?.data?.message||"Could not update the task.");}}
- async function remove(t){if(window.confirm(`Delete "${t.title}"?`)){try{await api.delete(`/tasks/${t._id}`);await load();}catch(e){setError(e.response?.data?.message||"Could not delete the task.");}}}
- async function upload(t,file){try{const body=new FormData();body.append("image",file);await api.post(`/tasks/${t._id}/image`,body);await load();}catch(e){setError(e.response?.data?.message||"Could not upload the image.");}}
- return <div className="layout"><aside className="sidebar"><a className="brand" href="/">◈ taskflow</a><p className="navlabel">WORKSPACE</p><div className="navactive">▦　Overview</div><div className="sidebottom"><div className="avatar">{user.name[0].toUpperCase()}</div><b>{user.name}</b><small>{user.email}</small><button className="ghost signout" onClick={onLogout}><LogOut size={16}/> Sign out</button></div></aside>
- <main className="main"><header>Workspace　/　Overview <span>● Personal workspace</span></header><section className="welcome"><div><span className="kicker">YOUR DAY, YOUR PACE</span><h1>Let's make today count, {user.name.split(" ")[0]}.</h1><p>One thing at a time. You've got this.</p></div><button className="primary" onClick={()=>{setEditing(null);setOpen(true)}}><Plus size={17}/> New task</button></section>
- <section className="stats">{[[ListTodo,"Total tasks",stats.total,"blue"],[CheckCircle2,"Completed",stats.completed,"green"],[Clock3,"Pending",stats.pending,"amber"],[Activity,"In progress",stats.inProgress,"purple"]].map(([Icon,label,value,tone])=><div className="stat" key={label}><span className={tone}><Icon size={20}/></span><small>{label}</small><b>{value}</b></div>)}</section>
- <section className="progress"><div><b>✦ Your progress</b><strong>{percent}%</strong></div><div className="bar"><i style={{width:`${percent}%`}}/></div><small>{stats.completed} of {stats.total} tasks completed.</small></section>
- <section className="tasks"><div className="sectiontitle"><div><span className="kicker">YOUR WORK, ORGANIZED</span><h2>My tasks</h2></div><small>{stats.total} total</small></div><div className="toolbar"><div className="search"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search tasks..."/></div><select value={status} onChange={e=>setStatus(e.target.value)}>{["All","Pending","In Progress","Completed"].map(x=><option key={x}>{x}</option>)}</select><select value={priority} onChange={e=>setPriority(e.target.value)}>{["All","Low","Medium","High"].map(x=><option key={x}>{x}</option>)}</select></div>{error&&<p className="error">{error}</p>}
- <div className="tasklist">{tasks.map(t=><TaskCard key={t._id} task={t} onEdit={x=>{setEditing(x);setOpen(true)}} onDelete={remove} onToggle={toggle} onUpload={upload}/>)}</div>
- {!tasks.length&&<div className="empty"><h3>No tasks found</h3><p>Create a task or change your filters.</p><button className="primary" onClick={()=>setOpen(true)}>＋ Create your first task</button></div>}
- {more&&<button className="ghost loadmore" onClick={()=>load(page+1,true)}>Load more tasks ↓</button>}</section><footer>Made for focused days. <span>TaskFlow © {new Date().getFullYear()}</span></footer></main>
- <TaskForm open={open} task={editing} onClose={()=>{setOpen(false);setEditing(null)}} onSave={save}/></div>;
+
+ async function editTask(task,title){
+  try{
+   await api.put(`/tasks/${task._id}`,{title,status:task.status==="Completed"?"Completed":"Pending"});
+   clearCache();
+   await load();
+  }catch(err){setError(err.response?.data?.message||"Could not edit the task.");throw err;}
+ }
+
+ async function toggleTask(task){
+  try{
+   await api.patch(`/tasks/${task._id}`,{status:task.status==="Completed"?"Pending":"Completed"});
+   clearCache();
+   await load();
+  }catch(err){setError(err.response?.data?.message||"Could not update the task.");}
+ }
+
+ async function deleteTask(task){
+  try{
+   await api.delete(`/tasks/${task._id}`);
+   clearCache();
+   await load();
+  }catch(err){setError(err.response?.data?.message||"Could not delete the task.");}
+ }
+
+ return <div className="app-shell">
+  <header className="topbar">
+   <a className="brand" href="/">TaskFlow</a>
+   <div className="account"><span>{user.name}</span><button className="text-button" onClick={onLogout}><LogOut size={16}/> Sign out</button></div>
+  </header>
+  <main className="todo-page">
+   <section className="intro">
+    <h1>My to-dos</h1>
+    <p>Keep it simple. Get one thing done at a time.</p>
+   </section>
+   <p className="summary">{summary}</p>
+   <form className="add-form" onSubmit={addTask}>
+    <input aria-label="New task" maxLength="140" placeholder="What needs to get done?" value={newTitle} onChange={event=>setNewTitle(event.target.value)}/>
+    <button className="primary" disabled={!newTitle.trim()}><Plus size={18}/> Add task</button>
+   </form>
+   <div className="task-tools">
+    <input aria-label="Search tasks" placeholder="Search tasks" value={search} onChange={event=>setSearch(event.target.value)}/>
+    <div className="filters" aria-label="Filter tasks">
+     {["All","Active","Completed"].map(value=><button key={value} className={filter===value?"selected":""} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{value}</button>)}
+    </div>
+   </div>
+   {error&&<p className="error" role="alert">{error}</p>}
+   {loading&&!tasks.length?<p className="status-message">Loading tasks...</p>:null}
+   {!loading&&!error&&!tasks.length?<div className="empty"><p>{query||filter!=="All"?"No matching tasks.":"Your list is empty."}</p><small>Add a task above to get started.</small></div>:null}
+   <ul className="task-list">
+    {tasks.map(task=><TaskCard key={task._id} task={task} onToggle={toggleTask} onDelete={deleteTask} onEdit={editTask}/>)}
+   </ul>
+   {loadingMore&&<p className="status-message">Loading more...</p>}
+   {hasMore&&<button className="load-more" onClick={()=>load(page+1,true)} disabled={loadingMore}>Load more</button>}
+   <div className="scroll-sentinel" ref={loadMoreRef} aria-hidden="true"/>
+  </main>
+ </div>;
 }

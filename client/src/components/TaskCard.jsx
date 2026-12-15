@@ -1,7 +1,41 @@
-import React from "react";
+import React,{useEffect,useState} from "react";
+import {Check,Trash2} from "lucide-react";
 import {formatDate} from "../utils/formatDate";
-export default function TaskCard({task,onEdit,onDelete,onToggle,onUpload}){
- const apiUrl=import.meta.env.VITE_API_URL||"/api";
- const serverUrl=apiUrl.replace(/\/api\/?$/,"");
- return <article className="task"><button className={`check ${task.status==="Completed"?"done":""}`} onClick={()=>onToggle(task)} aria-label={task.status==="Completed"?"Mark as pending":"Mark as completed"}>✓</button><div className="taskbody"><div className="tasktitle"><b className={task.status==="Completed"?"strike":""}>{task.title}</b><span className={`pill ${task.priority.toLowerCase()}`}>{task.priority}</span></div>{task.description&&<p>{task.description}</p>}<small>{task.category} · {task.status} · Due: {formatDate(task.dueDate)}</small>{task.image&&<a href={`${serverUrl}${task.image}`} target="_blank" rel="noreferrer">View image</a>}<label className="upload">＋ Attach image<input type="file" accept="image/*" onChange={e=>{if(e.target.files[0]){onUpload(task,e.target.files[0]);e.target.value="";}}}/></label></div><div className="taskactions"><button className="ghost" onClick={()=>onEdit(task)}>Edit</button><button className="ghost" onClick={()=>onDelete(task)}>Delete</button></div></article>;
+
+export default function TaskCard({task,onToggle,onDelete,onEdit}){
+ const [editing,setEditing]=useState(false);
+ const [title,setTitle]=useState(task.title);
+ const [error,setError]=useState("");
+
+ useEffect(()=>{setTitle(task.title);},[task.title]);
+
+ async function save(event){
+  event.preventDefault();
+  const nextTitle=title.trim();
+  if(!nextTitle){setError("A task needs a title.");return;}
+  setError("");
+  try{await onEdit(task,nextTitle);setEditing(false);}
+  catch{setError("Could not save this task.");}
+ }
+
+ return <li className={`task-row ${task.status==="Completed"?"completed":""}`}>
+  <button className="check-button" onClick={()=>onToggle(task)} aria-label={task.status==="Completed"?"Mark as active":"Mark as completed"}>
+   {task.status==="Completed"&&<Check size={17}/>}
+  </button>
+  {editing
+   ?<form className="edit-form" onSubmit={save}>
+     <input aria-label="Task title" maxLength="140" autoFocus value={title} onChange={event=>setTitle(event.target.value)}/>
+     <button type="submit" className="text-button">Save</button>
+     <button type="button" className="text-button" onClick={()=>{setEditing(false);setTitle(task.title);setError("");}}>Cancel</button>
+     {error&&<small className="error-text">{error}</small>}
+    </form>
+   :<div className="task-copy">
+     <span className="task-title">{task.title}</span>
+     <small>Added {formatDate(task.createdAt)}</small>
+    </div>}
+  {!editing&&<div className="task-actions">
+   <button className="text-button" onClick={()=>setEditing(true)}>Edit</button>
+   <button className="icon-button" onClick={()=>onDelete(task)} aria-label={`Delete ${task.title}`}><Trash2 size={17}/></button>
+  </div>}
+ </li>;
 }
